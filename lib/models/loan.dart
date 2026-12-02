@@ -1,7 +1,9 @@
+﻿import 'package:cloud_firestore/cloud_firestore.dart';
+
 import 'database.dart';
 
 class Loan {
-  static final ref = db.ref('loans');
+  static final collection = db.collection('loans');
 
   final String id;
   final String bookId;
@@ -21,20 +23,23 @@ class Loan {
     this.returnedAt,
   });
 
-  factory Loan.fromMap(String id, Map<String, dynamic> d) => Loan(
-        id: id,
-        bookId: d['bookId'] as String,
-        title: d['title'] as String,
-        studentId: d['studentId'] as String,
-        borrowedAt: dateFrom(d['borrowedAt'])!,
-        dueDate: dateFrom(d['dueDate'])!,
-        returnedAt: dateFrom(d['returnedAt']),
-      );
+  factory Loan.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final d = doc.data()!;
+    return Loan(
+      id: doc.id,
+      bookId: d['bookId'] as String,
+      title: d['title'] as String,
+      studentId: d['studentId'] as String,
+      borrowedAt: dateFrom(d['borrowedAt'])!,
+      dueDate: dateFrom(d['dueDate'])!,
+      returnedAt: dateFrom(d['returnedAt']),
+    );
+  }
 
   bool get isActive => returnedAt == null;
 
-  /// Borrowing history, newest first.
-  static Stream<List<Loan>> watchAll() => ref.onValue.map((e) =>
-      entriesOf(e.snapshot.value).map((x) => Loan.fromMap(x.key, x.value)).toList()
+  /// Borrowing history, newest first (sorted here so no Firestore index is needed).
+  static Stream<List<Loan>> watchAll() => collection.snapshots().map((s) =>
+      s.docs.map(Loan.fromDoc).toList()
         ..sort((a, b) => b.borrowedAt.compareTo(a.borrowedAt)));
 }

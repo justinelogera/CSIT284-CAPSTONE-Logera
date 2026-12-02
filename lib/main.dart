@@ -1,75 +1,42 @@
-
+﻿import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_database/firebase_database.dart';
-import 'firebase_options.dart';
 
-void main() async {
+import 'models/book.dart';
+
+import 'screens/book_list_screen.dart';
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-  runApp(const MyApp());
+  await Firebase.initializeApp(options: const FirebaseOptions(apiKey: 'PASTE_API_KEY', appId: 'PASTE_APP_ID', messagingSenderId: 'PASTE_SENDER_ID', projectId: 'flutter-10333', authDomain: 'flutter-10333.firebaseapp.com', storageBucket: 'PASTE_STORAGE_BUCKET', databaseURL: 'https://flutter-10333-default-rtdb.asia-southeast1.firebasedatabase.app'));
+  try {
+    await Book.seed();
+  } catch (_) {
+    // e.g. rules not published yet; the screens will show the error instead.
+  }
+  runApp(const App());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class App extends StatelessWidget {
+  const App({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: FirebaseTestPage(),
-    );
-  }
-}
-
-class FirebaseTestPage extends StatefulWidget {
-  const FirebaseTestPage({super.key});
-
-  @override
-  State<FirebaseTestPage> createState() => _FirebaseTestPageState();
-}
-
-class _FirebaseTestPageState extends State<FirebaseTestPage> {
-  String _status = 'Waiting to test...';
-
-  Future<void> _writeTestData() async {
-    try {
-      final ref = FirebaseDatabase.instance.ref('capstone_test');
-      await ref.set({
-        'project': 'capstone_logera',
-        'status': 'Connected!',
-        'timestamp': ServerValue.timestamp,
-      });
-
-      final snapshot = await ref.get();
-      setState(() {
-        _status = 'Success! Saved: ${snapshot.value}';
-      });
-    } catch (e) {
-      setState(() {
-        _status = 'Error: $e';
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Capstone Logera - Firebase Test')),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(_status, textAlign: TextAlign.center),
-            const SizedBox(height: 20),
-            ElevatedButton(
-              onPressed: _writeTestData,
-              child: const Text('Send Test Data to Firebase'),
-            ),
-          ],
+    final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF1F6F5C));
+    return MaterialApp(
+      title: 'Book Borrowing Tracker',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: scheme,
+        scaffoldBackgroundColor: const Color(0xFFF7F5EF),
+        appBarTheme: AppBarTheme(
+          backgroundColor: scheme.primary,
+          foregroundColor: scheme.onPrimary,
+          elevation: 0,
+          scrolledUnderElevation: 0,
         ),
       ),
+      home: const BookListScreen(),
     );
   }
 }

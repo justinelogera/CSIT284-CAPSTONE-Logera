@@ -1,10 +1,12 @@
+﻿import 'package:cloud_firestore/cloud_firestore.dart';
+
 import 'database.dart';
 import 'date_text.dart';
 import 'loan.dart';
 
 class Book {
   static const loanDays = 14;
-  static final _books = db.ref('books');
+  static final _books = db.collection('books');
 
   final String id;
   final String title;
@@ -24,15 +26,18 @@ class Book {
     this.dueDate,
   });
 
-  factory Book.fromMap(String id, Map<String, dynamic> d) => Book(
-        id: id,
-        title: d['title'] as String,
-        author: d['author'] as String,
-        category: (d['category'] as String?) ?? '',
-        borrowedBy: d['borrowedBy'] as String?,
-        loanId: d['loanId'] as String?,
-        dueDate: dateFrom(d['dueDate']),
-      );
+  factory Book.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final d = doc.data()!;
+    return Book(
+      id: doc.id,
+      title: d['title'] as String,
+      author: d['author'] as String,
+      category: (d['category'] as String?) ?? '',
+      borrowedBy: d['borrowedBy'] as String?,
+      loanId: d['loanId'] as String?,
+      dueDate: dateFrom(d['dueDate']),
+    );
+  }
 
   bool get isBorrowed => borrowedBy != null;
   bool get isOverdue => dueDate != null && dueDate!.isBefore(DateTime.now());
@@ -42,25 +47,24 @@ class Book {
 
   // ---------- READ ----------
 
-  static Stream<List<Book>> watchAll() => _books.onValue.map((e) =>
-      entriesOf(e.snapshot.value).map((x) => Book.fromMap(x.key, x.value)).toList()
-        ..sort((a, b) => a.title.compareTo(b.title)));
+  static Stream<List<Book>> watchAll() => _books.snapshots().map((s) =>
+      s.docs.map(Book.fromDoc).toList()..sort((a, b) => a.title.compareTo(b.title)));
 
-  static Stream<Book?> watchOne(String id) => _books.child(id).onValue.map((e) {
-        final v = e.snapshot.value;
-        if (v is! Map) return null; // deleted
-        return Book.fromMap(id, Map<String, dynamic>.from(v));
-      });
+  static Stream<Book?> watchOne(String id) => _books
+      .doc(id)
+      .snapshots()
+      .map((d) => d.exists ? Book.fromDoc(d) : null); // null = deleted
 
   // ---------- CREATE ----------
 
   static Future<void> add(
-          {required String title, required String author, required String category}) =>
-      _books.push().set({'title': title, 'author': author, 'category': category});
+      {required String title, required String author, required String category}) async {
+    await _books.add({'title': title, 'author': author, 'category': category});
+  }
 
-  /// Seeds 10 dummy books once, if the database is empty.
+  /// Seeds 10 dummy books once, if the collection is empty.
   static Future<void> seed() async {
-    if ((await _books.get()).exists) return;
+    if ((await _books.limit(1).get()).docs.isNotEmpty) return;
     const list = [
       ['Clean Code', 'Robert C. Martin', 'Programming'],
       ['The Pragmatic Programmer', 'Andrew Hunt', 'Programming'],
@@ -73,50 +77,53 @@ class Book {
       ['El Filibusterismo', 'Jose Rizal', 'Literature'],
       ['Atomic Habits', 'James Clear', 'Self-Help'],
     ];
-    final data = <String, Object?>{};
+    final batch = db.batch();
     for (final b in list) {
-      data[_books.push().key!] = {'title': b[0], 'author': b[1], 'category': b[2]};
+      batch.set(_books.doc(), {
+        'title': b[0],
+        'author': b[1],
+        'category': b[2],
+        'borrowedBy': null,
+        'dueDate': null,
+        'loanId': null,
+      });
     }
-    await _books.set(data);
+    await batch.commit();
   }
 
   // ---------- UPDATE ----------
 
   Future<void> edit(
           {required String title, required String author, required String category}) =>
-      _books.child(id).update({'title': title, 'author': author, 'category': category});
+      _books.doc(id).update({'title': title, 'author': author, 'category': category});
 
-  /// Creates the loan and marks the book as taken in one atomic update.
+  /// Creates the loan and marks the book as taken in one batch.
   Future<void> borrow(String sid) async {
-    final now = DateTime.now();
-    final due = now.add(const Duration(days: loanDays)).millisecondsSinceEpoch;
-    final loanKey = Loan.ref.push().key!;
-    await db.ref().update({
-      'loans/$loanKey': {
-        'bookId': id,
-        'title': title,
-        'studentId': sid,
-        'borrowedAt': now.millisecondsSinceEpoch,
-        'dueDate': due,
-      },
-      'books/$id/borrowedBy': sid,
-      'books/$id/dueDate': due,
-      'books/$id/loanId': loanKey,
+    final due = Timestamp.fromDate(DateTime.now().add(const Duration(days: loanDays)));
+    final loan = Loan.collection.doc();
+    final batch = db.batch();
+    batch.set(loan, {
+      'bookId': id,
+      'title': title,
+      'studentId': sid,
+      'borrowedAt': Timestamp.now(),
+      'dueDate': due,
+      'returnedAt': null,
     });
+    batch.update(_books.doc(id), {'borrowedBy': sid, 'dueDate': due, 'loanId': loan.id});
+    await batch.commit();
   }
 
-  /// Closes the loan and frees the book (null removes the field).
+  /// Closes the loan and frees the book.
   Future<void> giveBack() async {
     if (loanId == null) return;
-    await db.ref().update({
-      'loans/$loanId/returnedAt': DateTime.now().millisecondsSinceEpoch,
-      'books/$id/borrowedBy': null,
-      'books/$id/dueDate': null,
-      'books/$id/loanId': null,
-    });
+    final batch = db.batch();
+    batch.update(Loan.collection.doc(loanId), {'returnedAt': Timestamp.now()});
+    batch.update(_books.doc(id), {'borrowedBy': null, 'dueDate': null, 'loanId': null});
+    await batch.commit();
   }
 
   // ---------- DELETE ----------
 
-  Future<void> delete() => _books.child(id).remove();
+  Future<void> delete() => _books.doc(id).delete();
 }
