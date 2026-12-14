@@ -57,9 +57,24 @@ class Book {
 
   // ---------- CREATE ----------
 
+  /// The book's document ID is its title ("Clean Code", "Clean Code (2)", ...).
   static Future<void> add(
       {required String title, required String author, required String category}) async {
-    await _books.add({'title': title, 'author': author, 'category': category});
+    final base = title.replaceAll('/', '-');
+    var key = base;
+    var n = 2;
+    while ((await _books.doc(key).get()).exists) {
+      key = '$base ($n)';
+      n++;
+    }
+    await _books.doc(key).set({
+      'title': title,
+      'author': author,
+      'category': category,
+      'borrowedBy': null,
+      'dueDate': null,
+      'loanId': null,
+    });
   }
 
   /// Seeds 10 dummy books once, if the collection is empty.
@@ -79,7 +94,7 @@ class Book {
     ];
     final batch = db.batch();
     for (final b in list) {
-      batch.set(_books.doc(), {
+      batch.set(_books.doc(b[0]), {
         'title': b[0],
         'author': b[1],
         'category': b[2],
@@ -97,16 +112,29 @@ class Book {
           {required String title, required String author, required String category}) =>
       _books.doc(id).update({'title': title, 'author': author, 'category': category});
 
-  /// Creates the loan and marks the book as taken in one batch.
+  static String _two(int n) => n.toString().padLeft(2, '0');
+
+  /// Creates the loan (its ID is the borrow time) and marks the book as taken.
   Future<void> borrow(String sid) async {
-    final due = Timestamp.fromDate(DateTime.now().add(const Duration(days: loanDays)));
-    final loan = Loan.collection.doc();
+    final now = DateTime.now();
+    final due = Timestamp.fromDate(now.add(const Duration(days: loanDays)));
+
+    final base = '${now.year}-${_two(now.month)}-${_two(now.day)} '
+        '${_two(now.hour)}:${_two(now.minute)}:${_two(now.second)}';
+    var key = base;
+    var n = 2;
+    while ((await Loan.collection.doc(key).get()).exists) {
+      key = '$base ($n)';
+      n++;
+    }
+
+    final loan = Loan.collection.doc(key);
     final batch = db.batch();
     batch.set(loan, {
       'bookId': id,
       'title': title,
       'studentId': sid,
-      'borrowedAt': Timestamp.now(),
+      'borrowedAt': Timestamp.fromDate(now),
       'dueDate': due,
       'returnedAt': null,
     });
@@ -116,14 +144,40 @@ class Book {
 
   /// Closes the loan and frees the book.
   Future<void> giveBack() async {
-    if (loanId == null) return;
+    final bookRef = _books.doc(id);
+
+    // use the book's current data, not what the screen remembers
+    final fresh = await bookRef.get();
+    final currentLoanId = fresh.data()?['loanId'];
+    final student = fresh.data()?['borrowedBy'];
+
+    DocumentReference<Map<String, dynamic>>? loanRef;
+
+    // 1. the loan the book points to
+    if (currentLoanId is String && currentLoanId.isNotEmpty) {
+      final snap = await Loan.collection.doc(currentLoanId).get();
+      if (snap.exists) loanRef = snap.reference;
+    }
+
+    // 2. otherwise the open loan of this book and student
+    if (loanRef == null) {
+      final byTitle = await Loan.collection.where('title', isEqualTo: title).get();
+      for (final l in byTitle.docs) {
+        final m = l.data();
+        if (m['returnedAt'] == null && m['studentId'] == student) {
+          loanRef = l.reference;
+          break;
+        }
+      }
+    }
+
     final batch = db.batch();
-    batch.update(Loan.collection.doc(loanId), {'returnedAt': Timestamp.now()});
-    batch.update(_books.doc(id), {'borrowedBy': null, 'dueDate': null, 'loanId': null});
+    if (loanRef != null) {
+      batch.update(loanRef, {'bookId': id, 'returnedAt': Timestamp.now()});
+    }
+    batch.update(bookRef, {'borrowedBy': null, 'dueDate': null, 'loanId': null});
     await batch.commit();
   }
-
-  // ---------- DELETE ----------
 
   Future<void> delete() => _books.doc(id).delete();
 }

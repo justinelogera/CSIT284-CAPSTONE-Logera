@@ -13,7 +13,7 @@ Future<void> main() async {
   } catch (_) {
     // e.g. rules not published yet; the screens will show the error instead.
   }
-  await tidyIds(); // renames books and loans to their titles
+  await tidyIds();
   runApp(const App());
 }
 
