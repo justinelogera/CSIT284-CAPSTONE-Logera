@@ -1,17 +1,20 @@
-# capstone_logera
+# capstone_logera – Book Borrowing Tracker
 
-A new Flutter project.
+A mobile application built with Flutter and Firebase Realtime Database for tracking borrowed books, due dates, and borrowing history.
 
-## Getting Started
+## Features
+- Browse and search available books
+- Borrow and return books with real-time status updates
+- View due dates for borrowed books
+- Track complete borrowing history
 
-This project is a starting point for a Flutter application.
+## Technologies Used
+- Flutter & Dart
+- Firebase Core (`firebase_core`)
+- Firebase Realtime Database (`firebase_database`)
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Installation Instructions
+1. Clone the repository:
+   ```bash
+   git clone [https://github.com/yourusername/capstone_logera.git](https://github.com/yourusername/capstone_logera.git)
+   cd capstone_logera
